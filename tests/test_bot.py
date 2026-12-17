@@ -236,6 +236,10 @@ class CommandTests(BotTestCase):
         self.assertIn(VERSION, msg["text"])
         self.assertEqual(msg["chat_id"], CHAT_ID)
 
+    def test_version_command(self):
+        msg = self.fake.ask("/version", r"Версія")
+        self.assertIn(VERSION, msg["text"])
+
     def test_help(self):
         self.fake.ask("/help", r"/remind")
 
@@ -293,6 +297,11 @@ class ServiceEndpointTests(BotTestCase):
         status, body = self.bot.get("/health")
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body), {"status": "ok"})
+
+    def test_version_endpoint(self):
+        status, body = self.bot.get("/version")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {"version": VERSION})
 
     def test_ready_after_telegram_answers(self):
         self.assertEqual(json.loads(self.wait_ready())["status"], "ready")

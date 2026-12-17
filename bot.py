@@ -28,7 +28,7 @@ MAX_BACKOFF_SECONDS = 60
 CRASH_AFTER_UPDATES = 30
 MAX_DELAY_SECONDS = 7 * 86400
 UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
-COMMANDS = ("start", "help", "ping", "remind", "list", "cancel")
+COMMANDS = ("start", "help", "ping", "version", "remind", "list", "cancel")
 QUIET_PATHS = ("/health", "/ready", "/metrics")
 
 HELP_TEXT = (
@@ -37,7 +37,8 @@ HELP_TEXT = (
     "(одиниці s, m, h, d; максимум 7d)\n"
     "/list — активні нагадування\n"
     "/cancel <номер> — скасувати нагадування\n"
-    "/ping — перевірити, що бот живий"
+    "/ping — перевірити, що бот живий\n"
+    "/version — версія бота"
 )
 REMIND_HINT = "Формат: /remind <час> <текст>, напр. /remind 10m купити хліб. Одиниці: s, m, h, d; максимум 7d."
 CANCEL_HINT = "Формат: /cancel <номер>. Номери показує /list."
@@ -409,6 +410,8 @@ class Bot:
             return HELP_TEXT
         if command == "ping":
             return f"pong (v{VERSION})"
+        if command == "version":
+            return f"Версія {VERSION}"
         if command == "remind":
             return self.cmd_remind(chat_id, args)
         if command == "list":
@@ -524,6 +527,8 @@ def make_handler(bot):
             path = self.path.split("?", 1)[0]
             if path == "/health":
                 self.send_json(200, {"status": "ok"})
+            elif path == "/version":
+                self.send_json(200, {"version": VERSION})
             elif path == "/ready":
                 ok, reason = bot.readiness()
                 if ok:
