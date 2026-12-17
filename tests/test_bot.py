@@ -19,6 +19,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BOT = os.path.join(ROOT, "bot.py")
 TOKEN = "123456:TEST-secret-token_abcdef"
 CHAT_ID = 1001
+SECOND_CHAT_ID = 1002
+STRANGER_CHAT_ID = 9009
 with open(os.path.join(ROOT, "VERSION"), encoding="utf-8") as _f:
     VERSION = _f.read().strip()
 
@@ -124,7 +126,7 @@ def free_port():
 def base_env(api_base, db_dir, **overrides):
     env = {k: v for k, v in os.environ.items()
            if k not in ("BOT_TOKEN", "APP_FAULT", "HOST", "PORT", "DB_PATH", "LOG_LEVEL",
-                        "REMINDER_POLL_SECONDS", "TELEGRAM_API_BASE")}
+                        "REMINDER_POLL_SECONDS", "TELEGRAM_API_BASE", "ALLOWED_CHAT_IDS")}
     env.update({
         "BOT_TOKEN": TOKEN,
         "HOST": "127.0.0.1",
@@ -132,6 +134,7 @@ def base_env(api_base, db_dir, **overrides):
         "DB_PATH": os.path.join(db_dir, "reminders.db"),
         "TELEGRAM_API_BASE": api_base,
         "REMINDER_POLL_SECONDS": "0.2",
+        "ALLOWED_CHAT_IDS": f"{CHAT_ID},{SECOND_CHAT_ID}",
         "PYTHONIOENCODING": "utf-8",
     })
     env.update(overrides)
@@ -272,7 +275,7 @@ class CommandTests(BotTestCase):
     def test_cannot_cancel_other_chat_reminder(self):
         saved = self.fake.ask("/remind 1h чуже", r"збережено")
         rid = re.search(r"#(\d+)", saved["text"])[1]
-        self.fake.ask(f"/cancel {rid}", r"не знайдено", chat_id=CHAT_ID + 1)
+        self.fake.ask(f"/cancel {rid}", r"не знайдено", chat_id=SECOND_CHAT_ID)
 
     def test_reminder_retried_after_send_failure(self):
         self.fake.ask("/remind 1s повтор", r"збережено")
@@ -282,6 +285,14 @@ class CommandTests(BotTestCase):
         self.assertGreaterEqual(self.metric('reminderbot_telegram_api_errors_total{kind="other"}'), 2)
         warnings = [r for r in self.bot.records() if r["msg"] == "failed to send reminder, will retry"]
         self.assertGreaterEqual(len(warnings), 2)
+
+    def test_chat_not_in_allowed_list_is_ignored(self):
+        self.fake.push("/ping", chat_id=STRANGER_CHAT_ID)
+        self.fake.ask("/ping", r"pong")
+        self.assertFalse([m for m in self.fake.sent if m["chat_id"] == STRANGER_CHAT_ID])
+        warnings = [r for r in self.bot.records()
+                    if r["level"] == "WARNING" and r.get("chat_id") == STRANGER_CHAT_ID]
+        self.assertTrue(warnings)
 
     def test_update_log_fields(self):
         self.fake.ask("/ping", r"pong")
@@ -352,6 +363,17 @@ class FailureTests(unittest.TestCase):
         code, bot = self.run_until_exit(base_env("http://127.0.0.1:9", self.tmp.name, BOT_TOKEN=None))
         self.assertEqual(code, 2)
         self.assertTrue(any(r["level"] == "CRITICAL" and "BOT_TOKEN" in r["msg"] for r in bot.records()))
+
+    def test_missing_allowed_chat_ids_exits_2(self):
+        code, bot = self.run_until_exit(base_env("http://127.0.0.1:9", self.tmp.name, ALLOWED_CHAT_IDS=None))
+        self.assertEqual(code, 2)
+        self.assertTrue(any(r["level"] == "CRITICAL"
+                            and r["msg"] == "missing required environment variable ALLOWED_CHAT_IDS"
+                            for r in bot.records()))
+
+    def test_invalid_allowed_chat_ids_exits_2(self):
+        code, _ = self.run_until_exit(base_env("http://127.0.0.1:9", self.tmp.name, ALLOWED_CHAT_IDS="12,abc"))
+        self.assertEqual(code, 2)
 
     def test_unauthorized_exits_3(self):
         fake = FakeTelegram()

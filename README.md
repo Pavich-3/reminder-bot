@@ -28,14 +28,16 @@
      curl -s "https://api.telegram.org/bot$BOT_TOKEN/getUpdates" | python3 -m json.tool
      ```
      Шукай `"chat": {"id": ...}`.
-   - Або запусти бота й надішли `/ping`: у лозі буде запис `update processed` з полем `chat_id`.
+   - Або запусти бота й надішли `/ping`: у лозі буде запис `update processed` з полем `chat_id`. З версії 1.2.0 повідомлення з чату, якого немає в `ALLOWED_CHAT_IDS`, дає `WARNING ignoring update from chat not in ALLOWED_CHAT_IDS` теж із `chat_id`; щоб бот узагалі стартував, можна тимчасово вказати будь-яке число.
 
 **Staging і production — це окремі боти з окремими токенами.** Telegram віддає оновлення лише одному процесу з `getUpdates`: якщо два сервери працюють з одним токеном, вони заважають один одному (помилка 409 Conflict) і крадуть повідомлення. До того ж окремий токен означає, що витік зі staging не зачепить production.
+
+> **Оновлення до 1.2.0:** з цієї версії обов'язкова змінна `ALLOWED_CHAT_IDS`. Додай її в конфіг сервісу **до** оновлення, інакше бот завершиться з `CRITICAL missing required environment variable ALLOWED_CHAT_IDS` і кодом виходу 2. Див. [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Запуск
 
 ```bash
-cp .env.example .env      # заповни BOT_TOKEN
+cp .env.example .env      # заповни BOT_TOKEN і ALLOWED_CHAT_IDS
 set -a; . ./.env; set +a
 python3 bot.py
 ```
@@ -47,6 +49,7 @@ python3 bot.py
 | Змінна | За замовчуванням | Опис |
 |---|---|---|
 | `BOT_TOKEN` | — (обов'язкова) | Токен від BotFather. Без неї: CRITICAL і код виходу 2 |
+| `ALLOWED_CHAT_IDS` | — (обов'язкова з 1.2.0) | chat_id через кому, напр. `123456789,-1001234567890`. Бот відповідає лише цим чатам, решту ігнорує з `WARNING`. Без неї: CRITICAL і код виходу 2 |
 | `HOST` | `127.0.0.1` | Адреса службового HTTP-порту |
 | `PORT` | `8000` | Службовий HTTP-порт |
 | `DB_PATH` | `./data/reminders.db` | Файл SQLite; каталог створюється автоматично |
@@ -86,7 +89,7 @@ journalctl -u reminder-bot -o cat | jq -r '"\(.ts) \(.level) \(.msg)"'   # jq: s
 |---|---|
 | 0 | Нормальна зупинка (SIGTERM, SIGINT) |
 | 1 | Службовий порт зайнятий або аварія (у т.ч. `APP_FAULT=crash`) |
-| 2 | Помилка конфігурації (немає `BOT_TOKEN`, невірне число тощо) |
+| 2 | Помилка конфігурації (немає `BOT_TOKEN` чи `ALLOWED_CHAT_IDS`, невірне число тощо) |
 | 3 | Telegram відхилив токен (HTTP 401) |
 
 Порада для unit-файлу: коди 2 і 3 не виправляться перезапуском, тож їх варто виключити з автоматичного рестарту (`RestartPreventExitStatus=`).
@@ -105,6 +108,7 @@ python3 -m unittest discover -s tests -v
 |---|---|---|
 | 1.0.0 | Перший реліз | — |
 | 1.1.0 | `GET /version` і команда `/version` | Нічого, сумісне оновлення |
+| 1.2.0 | **BREAKING:** бот відповідає лише чатам з `ALLOWED_CHAT_IDS` | **Спершу додай `ALLOWED_CHAT_IDS`**, інакше сервіс не стартує (код 2) |
 
 Детальніше: [`CHANGELOG.md`](CHANGELOG.md).
 

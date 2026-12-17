@@ -108,13 +108,20 @@ def load_config(env):
     log_level = env.get("LOG_LEVEL", "INFO").strip().upper()
     if log_level not in LEVELS:
         raise ConfigError(f"unknown LOG_LEVEL {log_level!r}, expected one of {', '.join(LEVELS)}")
+    allowed = env.get("ALLOWED_CHAT_IDS", "").strip()
+    if not allowed:
+        raise ConfigError("missing required environment variable ALLOWED_CHAT_IDS")
+    try:
+        allowed_chat_ids = frozenset(int(x) for x in allowed.split(",") if x.strip())
+    except ValueError:
+        raise ConfigError("invalid ALLOWED_CHAT_IDS: expected comma-separated integers") from None
     faults = {f.strip() for f in env.get("APP_FAULT", "").split(",") if f.strip()}
     if faults - FAULTS:
         raise ConfigError(f"unknown APP_FAULT values: {', '.join(sorted(faults - FAULTS))}")
     return types.SimpleNamespace(
         token=token, host=env.get("HOST", "127.0.0.1"), port=port,
         db_path=env.get("DB_PATH", "./data/reminders.db"), log_level=log_level,
-        poll_seconds=poll_seconds, faults=faults,
+        poll_seconds=poll_seconds, faults=faults, allowed_chat_ids=allowed_chat_ids,
         api_base=env.get("TELEGRAM_API_BASE", "https://api.telegram.org").rstrip("/"),
     )
 
@@ -365,7 +372,10 @@ class Bot:
         message = update.get("message") or {}
         chat_id = (message.get("chat") or {}).get("id")
         command = None
-        if chat_id is not None:
+        if chat_id is not None and chat_id not in self.cfg.allowed_chat_ids:
+            log.warning("ignoring update from chat not in ALLOWED_CHAT_IDS",
+                        update_id=update.get("update_id"), chat_id=chat_id)
+        elif chat_id is not None:
             command = self.handle_message(update, chat_id, (message.get("text") or "").strip())
         log.info("update processed", update_id=update.get("update_id"), chat_id=chat_id,
                  command=command, duration_ms=round((time.monotonic() - started) * 1000, 1))
@@ -596,7 +606,7 @@ def main():
     log.info("starting", version=VERSION, config={
         "host": cfg.host, "port": cfg.port, "db_path": cfg.db_path, "log_level": cfg.log_level,
         "reminder_poll_seconds": cfg.poll_seconds, "telegram_api_base": cfg.api_base,
-        "app_fault": sorted(cfg.faults),
+        "app_fault": sorted(cfg.faults), "allowed_chat_ids": sorted(cfg.allowed_chat_ids),
     })
     try:
         store.ping()
